@@ -42,8 +42,9 @@
     --bif: #7a7a7a;
     --accent: #0072B2;
   }
+  /* Dark: follow the system unless the reader chose light, or chose dark */
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme="light"]) {
       color-scheme: dark;
       --surface: #1c1c1c;
       --page: #131313;
@@ -61,6 +62,23 @@
       --accent: #56B4E9;
     }
   }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --surface: #1c1c1c;
+    --page: #131313;
+    --text: #efefef;
+    --text-2: #a3a3a3;
+    --grid: #2e2e2e;
+    --axis: #6e6e6e;
+    --border: #383838;
+    --signal: #d6d6d6;
+    --stable: #efefef;
+    --var: #56B4E9;
+    --lead: rgba(230, 159, 0, 0.22);
+    --event: #F08A4B;
+    --bif: #9a9a9a;
+    --accent: #56B4E9;
+  }
   * { box-sizing: border-box; }
   body {
     margin: 0;
@@ -70,6 +88,8 @@
   }
   main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 40px; }
   h1 { font-size: 24px; line-height: 1.25; margin: 0 0 6px; font-weight: 650; }
+  .titlebar { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  #themeToggle { flex-shrink: 0; text-align: center; white-space: nowrap; }
   .lede { color: var(--text-2); margin: 0 0 18px; max-width: 70ch; }
   .eq {
     font-family: "Cambria Math", "STIX Two Math", Georgia, serif;
@@ -132,7 +152,10 @@
 </head>
 <body>
 <main>
-  <h1>Early warnings of a sudden transition to oscillation</h1>
+  <div class="titlebar">
+    <h1>Early warnings of a sudden transition to oscillation</h1>
+    <button id="themeToggle" type="button"></button>
+  </div>
   <p class="lede">
     An interactive version of the model in Box&nbsp;1 of Bury and Glass,
     <i>Early warnings of disease from wearable devices: are nonlinear dynamic models relevant?</i>
@@ -866,7 +889,30 @@ function render(recompute) {
   drawPhase();
 }
 window.addEventListener("resize", () => render(false));
-window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => render(false));
+// Light/dark: follows the system until the reader picks one, which is remembered
+const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+const themeBtn = document.getElementById("themeToggle");
+function storedTheme() { try { return localStorage.getItem("theme"); } catch (e) { return null; } }
+function isDark() {
+  const t = document.documentElement.dataset.theme;
+  return t ? t === "dark" : darkQuery.matches;
+}
+function syncThemeButton() {
+  const dark = isDark();
+  themeBtn.textContent = dark ? "\u2600\uFE0E Light mode" : "\u263E Dark mode";
+  themeBtn.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+}
+themeBtn.addEventListener("click", () => {
+  const next = isDark() ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("theme", next); } catch (e) { /* storage blocked */ }
+  syncThemeButton();
+  render(false);
+});
+darkQuery.addEventListener("change", () => { syncThemeButton(); render(false); });
+const saved = storedTheme();
+if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
+syncThemeButton();
 
 function presetFromHash() {
   const i = PRESETS.findIndex(p => "#" + p.key === location.hash);
