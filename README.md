@@ -23,3 +23,7 @@ The model, noise intensity ($\sigma = 0.15$), rolling window (12.5 s), lead time
 | Supercritical Hopf: median Kendall τ | 0.74 | 0.75 |
 
 `scripts/seed_scan.py` reproduces the app's simulation in Python. It was used to choose a typical run for each scenario.
+
+## License
+
+MIT. See `LICENSE`.
