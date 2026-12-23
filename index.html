@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Early warnings of a sudden transition to oscillation</title>
+<!--
+  Interactive companion to: T. Bury and L. Glass, "Early warnings of disease
+  from wearable devices: are nonlinear dynamic models relevant?"
+
+  Self-contained: no external libraries, so the page keeps working as a static
+  file. The simulation and early warning signal follow the code for Fig. 3 of
+  the article
+  (subcritical_hopf/scripts/trajectories_ews.py in the article's code):
+    - model dr/dt = r(c + b r^2 - r^4), dphi/dt = 2 pi, written in x, y with
+      white noise of intensity sigma on each; time step 0.01 s, the radial
+      part by an Euler step and the rotation exactly; x recorded every 0.1 s
+    - c ramps linearly from c_start (t = 0) to c_end (t = T); each run starts
+      one window before t = 0 with c on the same ramp, so the variance starts at 0
+    - variance of x over a rolling window (each window's mean removed),
+      plotted at the window's end; Kendall tau-b of the variance against time
+    - transition: the Hopf bifurcation (c crosses 0 upwards), or the onset of a
+      jump to the large oscillation if earlier: the last time the radius,
+      averaged over one period, is below 0.35 before it first exceeds 0.85.
+      The variance uses only data up to the lead time before the transition.
+-->
+<style>
+  :root {
+    color-scheme: light;
+    --surface: #ffffff;
+    --page: #f7f7f5;
+    --text: #191919;
+    --text-2: #5f5f5f;
+    --grid: #e6e6e6;
+    --axis: #9a9a9a;
+    --border: #d9d9d6;
+    --signal: #3d3d3d;
+    --stable: #191919;
+    --var: #0072B2;
+    --lead: rgba(230, 159, 0, 0.18);
+    --event: #D55E00;
+    --bif: #7a7a7a;
+    --accent: #0072B2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --surface: #1c1c1c;
+      --page: #131313;
+      --text: #efefef;
+      --text-2: #a3a3a3;
+      --grid: #2e2e2e;
+      --axis: #6e6e6e;
+      --border: #383838;
+      --signal: #d6d6d6;
+      --stable: #efefef;
+      --var: #56B4E9;
+      --lead: rgba(230, 159, 0, 0.22);
+      --event: #F08A4B;
+      --bif: #9a9a9a;
+      --accent: #56B4E9;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 40px; }
+  h1 { font-size: 24px; line-height: 1.25; margin: 0 0 6px; font-weight: 650; }
+  .lede { color: var(--text-2); margin: 0 0 18px; max-width: 70ch; }
+  .eq {
+    font-family: "Cambria Math", "STIX Two Math", Georgia, serif;
+    font-size: 17px; white-space: nowrap;
+  }
+  #layout { display: grid; grid-template-columns: 290px 1fr; gap: 20px; align-items: start; }
+  #layout > * { min-width: 0; }
+  @media (max-width: 860px) { #layout { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 520px) { .eq { white-space: normal; } }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+  #controls { padding: 14px 16px 16px; position: sticky; top: 12px; }
+  @media (max-width: 860px) { #controls { position: static; } }
+  #controls h2 {
+    font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase;
+    color: var(--text-2); margin: 16px 0 8px;
+  }
+  #controls h2:first-child { margin-top: 0; }
+  .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  button {
+    font: inherit; font-size: 13px; color: var(--text);
+    background: var(--page); border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 8px; cursor: pointer; text-align: left;
+  }
+  button:hover { border-color: var(--axis); }
+  button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .preset-note { font-size: 13px; color: var(--text-2); margin: 8px 0 0; min-height: 3em; }
+  .ctl { margin: 0 0 10px; }
+  .ctl label { display: flex; justify-content: space-between; font-size: 14px; }
+  .ctl output { font-variant-numeric: tabular-nums; color: var(--text-2); }
+  .ctl input { width: 100%; margin: 2px 0 0; accent-color: var(--accent); }
+  .hint { font-size: 12px; color: var(--text-2); margin-top: -2px; }
+  #reseed { width: 100%; text-align: center; margin-top: 4px; }
+  #plots { display: grid; gap: 14px; min-width: 0; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .row2 > * { min-width: 0; }
+  @media (max-width: 620px) { .row2 { grid-template-columns: minmax(0, 1fr); } }
+  figure { margin: 0; padding: 10px 12px 8px; position: relative; }
+  figcaption { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
+  figcaption span { font-weight: 400; color: var(--text-2); }
+  canvas { display: block; width: 100%; }
+  #readout {
+    font-size: 14px; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 6px 22px;
+    align-items: baseline;
+  }
+  #readout b { font-variant-numeric: tabular-nums; }
+  .tip {
+    position: absolute; pointer-events: none; display: none; font-size: 12px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+    padding: 4px 8px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+    font-variant-numeric: tabular-nums;
+  }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--text-2); margin-top: 4px; }
+  .sw { display: inline-block; width: 18px; height: 0; vertical-align: middle; margin-right: 5px; border-top: 2px solid; }
+  .sw.box { height: 10px; border: 0; }
+  details { margin-top: 22px; max-width: 75ch; }
+  summary { cursor: pointer; font-weight: 600; }
+  details p { color: var(--text-2); }
+  footer { margin-top: 26px; font-size: 13px; color: var(--text-2); max-width: 75ch; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Early warnings of a sudden transition to oscillation</h1>
+  <p class="lede">
+    An interactive version of the model in Box&nbsp;1 of Bury and Glass,
+    <i>Early warnings of disease from wearable devices: are nonlinear dynamic models relevant?</i>
+    The amplitude <i>r</i> and phase <i>&phi;</i> of an oscillation obey
+    <span class="eq">d<i>r</i>/d<i>t</i> = <i>r</i>(<i>c</i> + <i>b</i><i>r</i><sup>2</sup> &minus; <i>r</i><sup>4</sup>), &nbsp;d<i>&phi;</i>/d<i>t</i> = 2&pi;</span>,
+    with random fluctuations. Choose a scenario, or move the sliders, and see whether the variance of the
+    signal warns of the transition.
+  </p>
+
+  <div id="layout">
+    <div id="controls" class="card">
+      <h2>Scenario</h2>
+      <div class="presets" id="presets"></div>
+      <p class="preset-note" id="presetNote"></p>
+
+      <h2>Model</h2>
+      <div class="ctl" data-id="b" data-min="-1" data-max="3" data-step="0.05" data-label="Nonlinearity <i>b</i>"></div>
+      <div class="hint" id="bHint"></div>
+      <div class="ctl" data-id="c0" data-min="-2.5" data-max="1" data-step="0.05" data-label="<i>c</i> at start"></div>
+      <div class="ctl" data-id="c1" data-min="-2.5" data-max="1" data-step="0.05" data-label="<i>c</i> at end"></div>
+      <div class="ctl" data-id="T" data-min="20" data-max="200" data-step="5" data-label="Duration (s)"></div>
+      <div class="ctl" data-id="sigma" data-min="0" data-max="0.4" data-step="0.01" data-label="Noise intensity <i>&sigma;</i>"></div>
+
+      <h2>Early warning signal</h2>
+      <div class="ctl" data-id="W" data-min="2" data-max="30" data-step="0.5" data-label="Rolling window (s)"></div>
+      <div class="ctl" data-id="lead" data-min="0" data-max="15" data-step="0.5" data-label="Lead time (s)"></div>
+      <button id="reseed">New random fluctuations</button>
+    </div>
+
+    <div id="plots">
+      <div id="readout" class="card"></div>
+
+      <div class="card">
+        <figure>
+          <figcaption>Time series <span>&middot; hover to read values</span></figcaption>
+          <canvas id="cvTime" aria-label="Time series of c, x and the variance of x"></canvas>
+          <div class="legend">
+            <span><span class="sw" style="border-color:var(--event);border-top-style:dashed"></span>Transition</span>
+            <span><span class="sw" style="border-color:var(--bif);border-top-style:dotted"></span><i>c</i> crosses the bifurcation</span>
+            <span><span class="sw box" style="background:var(--lead)"></span>Lead time (data not used)</span>
+          </div>
+          <div class="tip" id="tipTime"></div>
+        </figure>
+      </div>
+
+      <div class="row2">
+        <div class="card">
+          <figure>
+            <figcaption>Bifurcation diagram <span>&middot; amplitude against <i>c</i></span></figcaption>
+            <canvas id="cvBif" aria-label="Bifurcation diagram"></canvas>
+            <div class="legend">
+              <span><span class="sw" style="border-color:var(--stable)"></span>Stable</span>
+              <span><span class="sw" style="border-color:var(--stable);border-top-style:dashed"></span>Unstable</span>
+              <span><span class="sw" style="border-color:var(--var)"></span>Simulation</span>
+            </div>
+          </figure>
+        </div>
+        <div class="card">
+          <figure>
+            <figcaption>Phase plane <span>&middot; <i>y</i> against <i>x</i></span></figcaption>
+            <canvas id="cvPhase" aria-label="Phase plane trajectory"></canvas>
+            <div class="legend">
+              <span><span class="sw" style="border-color:var(--var)"></span>Trajectory</span>
+              <span><span class="sw" style="border-color:var(--stable)"></span>Stable / <span class="sw" style="border-color:var(--stable);border-top-style:dashed;margin-left:4px"></span>unstable cycle at final <i>c</i></span>
+            </div>
+          </figure>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <details>
+    <summary>About the model and the early warning signal</summary>
+    <p>
+      The steady state <i>r</i> = 0 is stable for <i>c</i> &lt; 0 and loses stability at <i>c</i> = 0, a Hopf
+      bifurcation. For <i>b</i> &lt; 0 (supercritical), a small oscillation grows gradually beyond it. For
+      <i>b</i> &gt; 0 (subcritical), the system jumps to a large oscillation, and for &minus;<i>b</i><sup>2</sup>/4 &lt; <i>c</i> &lt; 0
+      the steady state and the large oscillation coexist (bistability), separated by an unstable oscillation.
+      Noise can then kick the system from one to the other before the bifurcation is reached.
+    </p>
+    <p>
+      The model is written in Cartesian coordinates <i>x</i> = <i>r</i>&nbsp;cos&nbsp;<i>&phi;</i>,
+      <i>y</i> = <i>r</i>&nbsp;sin&nbsp;<i>&phi;</i>, and independent Gaussian white noise of intensity <i>&sigma;</i>
+      is added to the equations for d<i>x</i>/d<i>t</i> and d<i>y</i>/d<i>t</i>. The parameter <i>c</i> changes
+      linearly from its start to its end value. Close to the bifurcation, the system recovers more slowly from
+      the fluctuations (critical slowing down), so the variance of <i>x</i> rises.
+    </p>
+    <p>
+      The variance is computed over a rolling window and plotted at the end of the window. Kendall&nbsp;&tau;
+      measures its trend, from &minus;1 (steadily decreasing) to 1 (steadily increasing). Only data up to the
+      lead time before the transition are used, so a rising variance is a warning that arrives that far ahead.
+      The transition is the Hopf bifurcation, or the onset of a jump to the large oscillation if this comes
+      first: the last time the amplitude, averaged over one period, is below 0.35 before it first exceeds 0.85.
+    </p>
+  </details>
+
+  <footer>
+    Companion to T. Bury and L. Glass, <i>Early warnings of disease from wearable devices: are nonlinear dynamic
+    models relevant?</i> The simulations run in your browser, with the model and settings of Fig.&nbsp;3 of the article
+    (the random fluctuations differ, so individual runs do not reproduce the figure exactly).
+    Link to a scenario with <code>#steady</code>, <code>#supercritical</code>, <code>#subcritical</code> or <code>#noise</code>
+    at the end of the address.
+  </footer>
+</main>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------------------
+// Parameters, presets and controls
+// ---------------------------------------------------------------------------
+const DT = 0.01, DT_OBS = 0.1, R_LO = 0.35, R_HI = 0.85;
+
+// Scenarios of Fig. 3 (window 12.5 s, lead time 5 s, sigma 0.15). The Hopf
+// ramps take c from -2 to 0.25 over 50 s, reaching the Hopf at 44.4 s. Seeds
+// give typical runs, chosen from 300 of each with this generator: Kendall tau
+// near the median (steady state -0.01, supercritical 0.74, subcritical 0.71,
+// with its jump near the median onset, 39.4 s; the figure's runs give 0.75,
+// 0.72 and 39.1 s). For the noise-induced preset, a run that jumps late in the
+// record (most jump within the first 10 s at this c)
+const PRESETS = [
+  { key: "steady", name: "Steady state", seed: 182, p: { b: 2, c0: -2, c1: -2, T: 50, sigma: 0.15 },
+    note: "c stays fixed far from the bifurcation: fluctuations about a stable steady state, with no trend in the variance." },
+  { key: "supercritical", name: "Supercritical Hopf", seed: 80, p: { b: -1, c0: -2, c1: 0.25, T: 50, sigma: 0.15 },
+    note: "c drifts through the Hopf bifurcation with b < 0: the oscillation grows gradually, and the variance rises before it." },
+  { key: "subcritical", name: "Subcritical Hopf", seed: 65, p: { b: 2, c0: -2, c1: 0.25, T: 50, sigma: 0.15 },
+    note: "c drifts towards the Hopf bifurcation with b > 0: an abrupt jump to a large oscillation, usually triggered by noise shortly before the bifurcation." },
+  { key: "noise", name: "Noise-induced", seed: 114, p: { b: 2, c0: -0.5, c1: -0.5, T: 50, sigma: 0.15 },
+    note: "c is fixed in the bistable region: noise alone kicks the system onto the large oscillation, with no trend in the variance to warn of it." },
+];
+
+const P = { b: 2, c0: -2, c1: 0.25, T: 50, sigma: 0.15, W: 12.5, lead: 5 };
+let seed = 65;
+let activePreset = 2;
+
+const FMT = { b: 2, c0: 2, c1: 2, T: 0, sigma: 2, W: 1, lead: 1 };
+const fmtVal = (id, v) => (+v).toFixed(FMT[id]);
+
+document.querySelectorAll(".ctl").forEach(div => {
+  const id = div.dataset.id;
+  div.innerHTML =
+    `<label for="${id}"><span>${div.dataset.label}</span><output id="${id}Out"></output></label>` +
+    `<input type="range" id="${id}" min="${div.dataset.min}" max="${div.dataset.max}" step="${div.dataset.step}">`;
+  const el = document.getElementById(id);
+  el.addEventListener("input", () => {
+    P[id] = parseFloat(el.value);
+    if (["b", "c0", "c1", "T", "sigma"].includes(id)) setPreset(null);
+    syncOutputs();
+    schedule();
+  });
+});
+
+function syncControls() {
+  for (const id in P) {
+    const el = document.getElementById(id);
+    if (el) el.value = P[id];
+  }
+  syncOutputs();
+}
+
+function syncOutputs() {
+  for (const id in P) {
+    const out = document.getElementById(id + "Out");
+    if (out) out.textContent = fmtVal(id, P[id]);
+  }
+  document.getElementById("bHint").textContent =
+    P.b > 0 ? `Subcritical: bistable for ${(-P.b * P.b / 4).toFixed(2)} < c < 0`
+    : P.b < 0 ? "Supercritical: the oscillation grows gradually" : "Degenerate case (b = 0)";
+}
+
+const presetBox = document.getElementById("presets");
+PRESETS.forEach((pr, i) => {
+  const btn = document.createElement("button");
+  btn.textContent = pr.name;
+  btn.addEventListener("click", () => {
+    Object.assign(P, pr.p, { W: 12.5, lead: 5 });
+    seed = pr.seed;
+    setPreset(i);
+    syncControls();
+    schedule();
+    history.replaceState(null, "", "#" + pr.key);
+  });
+  presetBox.appendChild(btn);
+});
+
+function setPreset(i) {
+  activePreset = i;
+  [...presetBox.children].forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
+  document.getElementById("presetNote").textContent =
+    i === null ? "Custom parameters." : PRESETS[i].note;
+}
+
+document.getElementById("reseed").addEventListener("click", () => {
+  seed = (Math.random() * 2 ** 31) | 0;
+  schedule();
+});
+
+// ---------------------------------------------------------------------------
+// Simulation
+// ---------------------------------------------------------------------------
+
+// Seeded standard normal generator (mulberry32 + Box-Muller)
+function makeRandn(s) {
+  let a = s >>> 0;
+  const u = () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  let spare = null;
+  return () => {
+    if (spare !== null) { const z = spare; spare = null; return z; }
+    let u1 = 0; while (u1 === 0) u1 = u();
+    const rad = Math.sqrt(-2 * Math.log(u1)), th = 2 * Math.PI * u();
+    spare = rad * Math.sin(th);
+    return rad * Math.cos(th);
+  };
+}
+
+const cAt = t => P.c0 + (P.c1 - P.c0) * t / P.T;
+
+// Record from t = -W (burn) to T every DT_OBS, starting at the steady state
+function simulate() {
+  const per = Math.round(DT_OBS / DT);
+  const nBurn = Math.round(P.W / DT_OBS);
+  const nObs = Math.round(P.T / DT_OBS);
+  const n = nBurn + nObs + 1;
+  const t = new Float64Array(n), X = new Float64Array(n), Y = new Float64Array(n);
+  const randn = makeRandn(seed);
+  const sq = P.sigma * Math.sqrt(DT);
+  const cw = Math.cos(2 * Math.PI * DT), sw = Math.sin(2 * Math.PI * DT);
+  let x = 0, y = 0;
+  const t0 = -nBurn * DT_OBS;
+  t[0] = t0;
+  for (let i = 1; i < n; i++) {
+    for (let k = 0; k < per; k++) {
+      const tt = t0 + ((i - 1) * per + k) * DT;
+      const r2 = x * x + y * y;
+      const g = cAt(tt) + P.b * r2 - r2 * r2;
+      const xr = x + g * x * DT, yr = y + g * y * DT;
+      x = xr * cw - yr * sw + sq * randn();
+      y = xr * sw + yr * cw + sq * randn();
+      // Guard against blow-up for extreme custom settings
+      if (!Number.isFinite(x) || Math.abs(x) > 1e3) { x = Math.sign(x || 1) * 1e3; }
+      if (!Number.isFinite(y) || Math.abs(y) > 1e3) { y = Math.sign(y || 1) * 1e3; }
+    }
+    t[i] = t0 + i * DT_OBS; X[i] = x; Y[i] = y;
+  }
+  return { t, X, Y, i0: nBurn };
+}
+
+// Radius averaged over one period (centred moving average, as numpy "same")
+function smoothRadius(X, Y) {
+  const n = X.length, m = Math.round(1 / DT_OBS);
+  const r = Float64Array.from(X, (x, i) => Math.hypot(x, Y[i]));
+  const out = new Float64Array(n);
+  const half = Math.floor((m - 1) / 2);
+  for (let i = 0; i < n; i++) {
+    let s = 0, k = 0;
+    for (let j = i - (m - 1 - half); j <= i + half; j++) if (j >= 0 && j < n) { s += r[j]; k++; }
+    out[i] = s / k;
+  }
+  return out;
+}
+
+// Index of the onset of the first jump to the large cycle (after i0), or null
+function jumpOnset(r, i0) {
+  let first = -1;
+  for (let i = i0; i < r.length; i++) if (r[i] > R_HI) { first = i; break; }
+  if (first < 0) return null;
+  let i = first;
+  while (i > 0 && r[i] > R_LO) i--;
+  return i;
+}
+
+// Time at which c crosses the Hopf bifurcation upwards, or the fold of cycles
+// downwards from the large oscillation (not simulated here), or null
+function hopfTime() {
+  if (P.c1 > P.c0 && P.c0 < 0 && P.c1 > 0) return P.T * (0 - P.c0) / (P.c1 - P.c0);
+  return null;
+}
+
+// Rolling variance (window mean removed, ddof = 1) at each window's end
+function rollingVar(X, win) {
+  const n = X.length, out = new Float64Array(n).fill(NaN);
+  let s = 0, s2 = 0;
+  for (let i = 0; i < n; i++) {
+    s += X[i]; s2 += X[i] * X[i];
+    if (i >= win) { s -= X[i - win]; s2 -= X[i - win] * X[i - win]; }
+    if (i >= win - 1) out[i] = Math.max((s2 - s * s / win) / (win - 1), 0);
+  }
+  return out;
+}
+
+// Kendall tau-b of y against its index (time increasing, so no ties in time)
+function kendallTau(y) {
+  const n = y.length;
+  if (n < 3) return NaN;
+  let conc = 0, disc = 0, tiesY = 0;
+  for (let i = 0; i < n; i++) {
+    const yi = y[i];
+    for (let j = i + 1; j < n; j++) {
+      const d = y[j] - yi;
+      if (d > 0) conc++; else if (d < 0) disc++; else tiesY++;
+    }
+  }
+  const denom = Math.sqrt((conc + disc + tiesY) * (conc + disc));
+  return denom > 0 ? (conc - disc) / denom : NaN;
+}
+
+let S = null;
+
+function compute() {
+  const sim = simulate();
+  const { t, X, Y, i0 } = sim;
+  const rs = smoothRadius(X, Y);
+  const win = Math.round(P.W / DT_OBS);
+  const V = rollingVar(X, win);
+
+  const onIdx = jumpOnset(rs, i0);
+  const tJump = onIdx === null ? null : Math.max(t[onIdx], 0);
+  const tHopf = hopfTime();
+  let tTrans = null, kind = null;
+  if (tJump !== null && (tHopf === null || tJump <= tHopf)) { tTrans = tJump; kind = "jump"; }
+  else if (tHopf !== null) { tTrans = tHopf; kind = "hopf"; }
+
+  // Variance used for the warning: from t = 0 to the lead time before the transition
+  const tCut = tTrans === null ? P.T : tTrans - P.lead;
+  let iCut = i0;
+  while (iCut + 1 < t.length && t[iCut + 1] <= tCut + 1e-9) iCut++;
+  const used = tCut > 0 ? Array.from(V.subarray(i0, iCut + 1)) : [];
+  const tau = used.length >= 3 ? kendallTau(used) : NaN;
+
+  S = { t, X, Y, V, rs, i0, iCut, tCut, tTrans, kind, tHopf, tau, nUsed: used.length };
+}
+
+// ---------------------------------------------------------------------------
+// Plotting (canvas)
+// ---------------------------------------------------------------------------
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+function setupCanvas(cv, cssHeight) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth;
+  cv.style.height = cssHeight + "px";
+  cv.width = Math.round(w * dpr);
+  cv.height = Math.round(cssHeight * dpr);
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, cssHeight);
+  return { ctx, w, h: cssHeight };
+}
+
+function niceTicks(lo, hi, target = 5) {
+  const span = hi - lo;
+  if (!(span > 0)) return [lo];
+  const raw = span / target, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= target) || 10 * mag;
+  const out = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9 * step; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+
+const tickLabel = v => {
+  const a = Math.abs(v);
+  if (a === 0) return "0";
+  if (a >= 1000 || a < 0.01) return v.toExponential(0).replace("e+", "e");
+  return String(+v.toPrecision(3)).replace("-", "\u2212");
+};
+
+// A panel with linear axes; returns mapping functions
+function panel(ctx, box, xr, yr, opts = {}) {
+  const { x, y, w, h } = box;
+  const X = v => x + (v - xr[0]) / (xr[1] - xr[0]) * w;
+  const Y = v => y + h - (v - yr[0]) / (yr[1] - yr[0]) * h;
+  ctx.font = "12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+  // grid
+  ctx.strokeStyle = css("--grid"); ctx.lineWidth = 1;
+  const yt = opts.yticks || niceTicks(yr[0], yr[1], opts.ny || 4);
+  ctx.fillStyle = css("--text-2"); ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (const v of yt) {
+    if (v < yr[0] - 1e-9 || v > yr[1] + 1e-9) continue;
+    const py = Math.round(Y(v)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x, py); ctx.lineTo(x + w, py); ctx.stroke();
+    ctx.fillText(tickLabel(v), x - 6, py);
+  }
+  if (opts.xticksShown !== false) {
+    const xt = niceTicks(xr[0], xr[1], opts.nx || 6);
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    for (const v of xt) {
+      const px = Math.round(X(v)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(px, y + h); ctx.lineTo(px, y + h + 4); ctx.strokeStyle = css("--axis"); ctx.stroke();
+      ctx.fillText(tickLabel(v), px, y + h + 6);
+    }
+  }
+  // axes
+  ctx.strokeStyle = css("--axis");
+  ctx.beginPath(); ctx.moveTo(x + 0.5, y); ctx.lineTo(x + 0.5, y + h); ctx.lineTo(x + w, y + h + 0.5); ctx.stroke();
+  // labels
+  ctx.fillStyle = css("--text");
+  if (opts.ylabel) {
+    ctx.save(); ctx.translate(x - 44, y + h / 2); ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    drawItalicLabel(ctx, opts.ylabel, 0, 0);
+    ctx.restore();
+  }
+  if (opts.xlabel) {
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    drawItalicLabel(ctx, opts.xlabel, x + w / 2, y + h + 22);
+  }
+  return { X, Y };
+}
+
+// Labels with single-letter symbols in italics: wrap them in _..._
+function drawItalicLabel(ctx, text, cx, cy) {
+  const parts = text.split(/(_[^_]+_)/).filter(Boolean);
+  const base = "13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+  const ital = "italic 14px Georgia, 'Times New Roman', serif";
+  const widths = parts.map(p => { ctx.font = p.startsWith("_") ? ital : base; return ctx.measureText(p.replace(/_/g, "")).width; });
+  const total = widths.reduce((a, b) => a + b, 0);
+  const align = ctx.textAlign;
+  ctx.textAlign = "left";
+  let px = cx - total / 2;
+  parts.forEach((p, i) => {
+    ctx.font = p.startsWith("_") ? ital : base;
+    ctx.fillText(p.replace(/_/g, ""), px, cy);
+    px += widths[i];
+  });
+  ctx.textAlign = align;
+  ctx.font = base;
+}
+
+function polyline(ctx, xs, ys, X, Y, color, width = 1, dash = [], i0 = 0, i1 = xs.length - 1) {
+  ctx.save();
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash); ctx.lineJoin = "round";
+  ctx.beginPath();
+  let pen = false;
+  for (let i = i0; i <= i1; i++) {
+    const v = ys[i];
+    if (!Number.isFinite(v)) { pen = false; continue; }
+    const px = X(xs[i]), py = Y(v);
+    if (pen) ctx.lineTo(px, py); else { ctx.moveTo(px, py); pen = true; }
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function vline(ctx, px, y0, y1, color, dash) {
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.setLineDash(dash);
+  ctx.beginPath(); ctx.moveTo(Math.round(px) + 0.5, y0); ctx.lineTo(Math.round(px) + 0.5, y1); ctx.stroke();
+  ctx.restore();
+}
+
+// --- Time series: c, x, variance (shared time axis)
+let timeGeom = null;
+
+function drawTime(hover = null) {
+  const cv = document.getElementById("cvTime");
+  const H = 470;
+  const { ctx, w } = setupCanvas(cv, H);
+  const L = 62, R = 14, gap = 16;
+  const hs = [90, 150, 150];
+  const boxes = [];
+  let y = 8;
+  for (const h of hs) { boxes.push({ x: L, y, w: w - L - R, h }); y += h + gap; }
+  boxes[2].h += 0;
+  const { t, X: xs, V, i0, iCut, tTrans, tHopf, tCut } = S;
+  const xr = [0, P.T];
+
+  // c(t)
+  const cLo = Math.min(P.c0, P.c1, 0), cHi = Math.max(P.c0, P.c1, 0);
+  const cPad = 0.12 * Math.max(cHi - cLo, 0.5);
+  // x(t)
+  let xMax = 0.3;
+  for (let i = i0; i < xs.length; i++) xMax = Math.max(xMax, Math.abs(xs[i]));
+  xMax *= 1.05;
+  // variance: log scale, plotted for t >= 0
+  let vMin = Infinity, vMax = -Infinity;
+  for (let i = i0; i < V.length; i++) if (V[i] > 0) { vMin = Math.min(vMin, V[i]); vMax = Math.max(vMax, V[i]); }
+  if (!Number.isFinite(vMin)) { vMin = 1e-4; vMax = 1; }
+  const lv0 = Math.floor(Math.log10(vMin) * 2) / 2, lv1 = Math.ceil(Math.log10(vMax) * 2) / 2 + (vMax === vMin ? 0.5 : 0);
+
+  const specs = [
+    { yr: [cLo - cPad, cHi + cPad], ylabel: "Parameter _c_", ny: 3 },
+    { yr: [-xMax, xMax], ylabel: "Signal _x_", ny: 4 },
+    { yr: [lv0, Math.max(lv1, lv0 + 0.5)], ylabel: "Variance of _x_", ny: 4, log: true },
+  ];
+
+  const maps = specs.map((sp, k) => {
+    const box = boxes[k];
+    // lead-time shading and event lines go under the data
+    const Xm = v => box.x + (v - xr[0]) / (xr[1] - xr[0]) * box.w;
+    if (tTrans !== null) {
+      const a = Math.max(tCut, 0), b = Math.min(tTrans, P.T);
+      if (b > a) { ctx.fillStyle = css("--lead"); ctx.fillRect(Xm(a), box.y, Xm(b) - Xm(a), box.h); }
+    }
+    const yt = sp.log ? niceTicks(sp.yr[0], sp.yr[1], 3).filter(v => Number.isInteger(v)) : undefined;
+    const m = panel(ctx, box, xr, sp.yr, {
+      ylabel: sp.ylabel, ny: sp.ny, xticksShown: k === 2, xlabel: k === 2 ? "Time (s)" : null,
+      yticks: sp.log ? (yt.length ? yt : [Math.round(sp.yr[0])]) : undefined,
+    });
+    if (sp.log) {
+      // relabel log ticks as powers of ten
+      ctx.save();
+      ctx.fillStyle = css("--surface"); ctx.fillRect(box.x - 46, box.y - 6, 40, box.h + 12);
+      ctx.fillStyle = css("--text-2"); ctx.textAlign = "right"; ctx.textBaseline = "middle";
+      ctx.font = "12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+      for (const v of (yt.length ? yt : [])) {
+        const py = m.Y(v);
+        ctx.fillText("10", box.x - 16, py + 2);
+        ctx.font = "9px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+        ctx.fillText(v === 0 ? "0" : String(v).replace("-", "\u2212"), box.x - 4, py - 4);
+        ctx.font = "12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+      }
+      ctx.restore();
+      // y label again (it was painted over)
+      ctx.save(); ctx.translate(box.x - 44, box.y + box.h / 2); ctx.rotate(-Math.PI / 2);
+      ctx.fillStyle = css("--text"); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      drawItalicLabel(ctx, sp.ylabel, 0, 0); ctx.restore();
+    }
+    if (tTrans !== null && tTrans <= P.T) vline(ctx, Xm(tTrans), box.y, box.y + box.h, css("--event"), [5, 4]);
+    if (tHopf !== null && S.kind === "jump") vline(ctx, Xm(tHopf), box.y, box.y + box.h, css("--bif"), [1.5, 3]);
+    return { ...m, box, sp };
+  });
+
+  // c(t)
+  ctx.save();
+  ctx.strokeStyle = css("--signal"); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(maps[0].X(0), maps[0].Y(P.c0)); ctx.lineTo(maps[0].X(P.T), maps[0].Y(P.c1)); ctx.stroke();
+  // c = 0 reference (Hopf)
+  ctx.setLineDash([2, 3]); ctx.strokeStyle = css("--axis"); ctx.lineWidth = 1;
+  const y0 = maps[0].Y(0);
+  ctx.beginPath(); ctx.moveTo(maps[0].box.x, y0); ctx.lineTo(maps[0].box.x + maps[0].box.w, y0); ctx.stroke();
+  ctx.fillStyle = css("--text-2"); ctx.textAlign = "left";
+  ctx.textBaseline = P.c0 < 0 || P.c1 < 0 ? "bottom" : "top";
+  ctx.fillText("Hopf bifurcation (c = 0)", maps[0].box.x + 4, y0 + (ctx.textBaseline === "top" ? 3 : -3));
+  ctx.restore();
+
+  // x(t)
+  polyline(ctx, t, xs, maps[1].X, maps[1].Y, css("--signal"), 1, [], i0);
+
+  // variance: used part solid, the rest faint
+  const LV = Array.from(V, v => (v > 0 ? Math.log10(v) : NaN));
+  polyline(ctx, t, LV, maps[2].X, maps[2].Y, css("--grid") === "" ? "#ccc" : css("--axis"), 1.25, [3, 3], i0);
+  if (S.nUsed > 0) polyline(ctx, t, LV, maps[2].X, maps[2].Y, css("--var"), 2, [], i0, S.iCut);
+
+  // tau label on the variance panel
+  ctx.save();
+  ctx.font = "600 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+  ctx.fillStyle = css("--text"); ctx.textAlign = "left"; ctx.textBaseline = "top";
+  const b2 = maps[2].box;
+  const tauTxt = Number.isFinite(S.tau) ? `Kendall \u03C4 = ${S.tau.toFixed(2).replace("-", "\u2212")}` : "Kendall \u03C4: not enough data";
+  ctx.fillText(tauTxt, b2.x + 8, b2.y + 4);
+  ctx.restore();
+
+  timeGeom = { maps, xr };
+
+  // hover crosshair
+  if (hover !== null) {
+    const k = Math.min(Math.max(Math.round(hover / DT_OBS) + i0, i0), t.length - 1);
+    const px = maps[0].X(t[k]);
+    ctx.save(); ctx.strokeStyle = css("--text-2"); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(Math.round(px) + 0.5, maps[0].box.y); ctx.lineTo(Math.round(px) + 0.5, b2.y + b2.h); ctx.stroke();
+    const dot = (m, v, col) => {
+      if (!Number.isFinite(v)) return;
+      ctx.beginPath(); ctx.arc(px, m.Y(v), 4, 0, 2 * Math.PI);
+      ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = css("--surface"); ctx.stroke();
+    };
+    dot(maps[0], cAt(t[k]), css("--signal"));
+    dot(maps[1], xs[k], css("--signal"));
+    dot(maps[2], LV[k], css("--var"));
+    ctx.restore();
+    return k;
+  }
+  return null;
+}
+
+// --- Bifurcation diagram
+function cycleBranches(b, cMin, cMax) {
+  // Cycles of radius r satisfy c = -b r^2 + r^4; stable where b - 2 r^2 < 0
+  const st = [], un = [];
+  let rTop = 0.01;
+  while (-b * rTop * rTop + rTop ** 4 < cMax && rTop < 5) rTop *= 1.02;
+  const n = 600;
+  for (let i = 1; i <= n; i++) {
+    const r = rTop * i / n, c = -b * r * r + r ** 4;
+    (b - 2 * r * r < 0 ? st : un).push([c, r]);
+  }
+  return { st, un };
+}
+
+function drawBif() {
+  const cv = document.getElementById("cvBif");
+  const { ctx, w } = setupCanvas(cv, 300);
+  const box = { x: 54, y: 10, w: w - 54 - 12, h: 240 };
+  const cMin = Math.min(P.c0, P.c1, P.b > 0 ? -P.b * P.b / 4 : 0, -0.5) - 0.2;
+  const cMax = Math.max(P.c0, P.c1, 0.3) + 0.2;
+  const { st, un } = cycleBranches(P.b, cMin, cMax);
+  let rMax = 0.6;
+  for (const [c, r] of st.concat(un)) if (c >= cMin && c <= cMax) rMax = Math.max(rMax, r);
+  for (let i = S.i0; i < S.rs.length; i++) rMax = Math.max(rMax, S.rs[i]);
+  rMax *= 1.1;
+  // range of c covered
+  ctx.fillStyle = css("--lead");
+  const m = panel(ctx, box, [cMin, cMax], [0, rMax], { xlabel: "Parameter _c_", ylabel: "Amplitude _r_", ny: 4, nx: 5 });
+  // bistable region
+  if (P.b > 0) {
+    const a = Math.max(-P.b * P.b / 4, cMin), b = Math.min(0, cMax);
+    ctx.save(); ctx.fillStyle = css("--grid"); ctx.globalAlpha = 0.6;
+    ctx.fillRect(m.X(a), box.y, m.X(b) - m.X(a), box.h); ctx.restore();
+    ctx.save(); ctx.fillStyle = css("--text-2"); ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText("bistable", (m.X(a) + m.X(b)) / 2, box.y + 4); ctx.restore();
+  }
+  // simulation: smoothed radius against c(t)
+  const cs = Array.from(S.t, tt => cAt(Math.max(tt, 0)));
+  polyline(ctx, cs, S.rs, m.X, m.Y, css("--var"), 1.25, [], S.i0);
+  // steady state
+  ctx.save(); ctx.strokeStyle = css("--stable"); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(m.X(cMin), m.Y(0)); ctx.lineTo(m.X(0), m.Y(0)); ctx.stroke();
+  ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(m.X(0), m.Y(0)); ctx.lineTo(m.X(cMax), m.Y(0)); ctx.stroke();
+  ctx.restore();
+  const clip = arr => arr.filter(([c]) => c >= cMin && c <= cMax);
+  const draw = (arr, dash) => {
+    const a = clip(arr);
+    if (a.length < 2) return;
+    polyline(ctx, a.map(p => p[0]), a.map(p => p[1]), m.X, m.Y, css("--stable"), 2, dash);
+  };
+  draw(st, []); draw(un, [5, 4]);
+}
+
+// --- Phase plane
+function drawPhase() {
+  const cv = document.getElementById("cvPhase");
+  const { ctx, w } = setupCanvas(cv, 300);
+  const size = Math.min(w - 54 - 12, 240);
+  const box = { x: 54 + (w - 54 - 12 - size) / 2, y: 10, w: size, h: 240 };
+  let rMax = 0.4;
+  for (let i = S.i0; i < S.X.length; i++) rMax = Math.max(rMax, Math.abs(S.X[i]), Math.abs(S.Y[i]));
+  // cycles at the final c
+  const c = P.c1, d = P.b * P.b + 4 * c, cyc = [];
+  if (d >= 0) {
+    for (const sgn of [1, -1]) {
+      const s = (P.b + sgn * Math.sqrt(d)) / 2;
+      if (s > 0) cyc.push({ r: Math.sqrt(s), stable: P.b - 2 * s < 0 });
+    }
+  }
+  for (const k of cyc) rMax = Math.max(rMax, k.r);
+  rMax *= 1.1;
+  const m = panel(ctx, box, [-rMax, rMax], [-rMax, rMax], { xlabel: "_x_", ylabel: "_y_", ny: 4, nx: 4 });
+  polyline(ctx, S.X, S.Y, m.X, m.Y, css("--var"), 0.8, [], S.i0);
+  ctx.save(); ctx.lineWidth = 2; ctx.strokeStyle = css("--stable");
+  for (const k of cyc) {
+    ctx.setLineDash(k.stable ? [] : [5, 4]);
+    ctx.beginPath();
+    ctx.ellipse(m.X(0), m.Y(0), m.X(k.r) - m.X(0), m.Y(0) - m.Y(k.r), 0, 0, 2 * Math.PI);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  // steady state at the final c
+  ctx.beginPath(); ctx.arc(m.X(0), m.Y(0), 4.5, 0, 2 * Math.PI);
+  if (c < 0) { ctx.fillStyle = css("--stable"); ctx.fill(); }
+  else { ctx.fillStyle = css("--surface"); ctx.fill(); ctx.stroke(); }
+  ctx.restore();
+}
+
+// --- Readout
+function drawReadout() {
+  const el = document.getElementById("readout");
+  const f = v => v.toFixed(1);
+  let trans;
+  if (S.kind === "jump" && S.tTrans <= 0) trans = "The system jumped to the large oscillation before t = 0: try <b>New random fluctuations</b>";
+  else if (S.kind === "jump") trans = `Jump to the large oscillation at <b>t = ${f(S.tTrans)} s</b>` +
+    (S.tHopf !== null ? ` (${f(S.tHopf - S.tTrans)} s before <i>c</i> reaches the Hopf bifurcation)` : "");
+  else if (S.kind === "hopf") trans = `<i>c</i> crosses the Hopf bifurcation at <b>t = ${f(S.tTrans)} s</b>`;
+  else trans = "No transition in this run";
+  const tauTxt = Number.isFinite(S.tau)
+    ? `Trend in variance: <b>Kendall \u03C4 = ${S.tau.toFixed(2).replace("-", "\u2212")}</b>` +
+      ` (${S.tTrans === null ? "whole record" : `up to ${f(P.lead)} s before the transition`})`
+    : "Too little data before the lead time to compute the trend";
+  el.innerHTML = `<span>${trans}</span><span>${tauTxt}</span>`;
+}
+
+// ---------------------------------------------------------------------------
+// Hover on the time series
+// ---------------------------------------------------------------------------
+const cvTime = document.getElementById("cvTime");
+const tip = document.getElementById("tipTime");
+cvTime.addEventListener("pointermove", e => {
+  if (!timeGeom) return;
+  const rect = cvTime.getBoundingClientRect();
+  const px = e.clientX - rect.left;
+  const b = timeGeom.maps[0].box;
+  if (px < b.x || px > b.x + b.w) { hideTip(); return; }
+  const tt = (px - b.x) / b.w * P.T;
+  const k = drawTime(tt);
+  const v = S.V[k];
+  tip.innerHTML = `t = ${S.t[k].toFixed(1)} s<br><i>c</i> = ${cAt(S.t[k]).toFixed(2)}` +
+    `<br><i>x</i> = ${S.X[k].toFixed(2)}<br>variance = ${Number.isFinite(v) ? v.toPrecision(2) : "\u2013"}`;
+  tip.style.display = "block";
+  const fig = cvTime.parentElement.getBoundingClientRect();
+  let left = e.clientX - fig.left + 14;
+  if (left + tip.offsetWidth > fig.width - 4) left = e.clientX - fig.left - tip.offsetWidth - 14;
+  tip.style.left = left + "px";
+  tip.style.top = (e.clientY - fig.top + 10) + "px";
+});
+cvTime.addEventListener("pointerleave", hideTip);
+function hideTip() { tip.style.display = "none"; if (S) drawTime(); }
+
+// ---------------------------------------------------------------------------
+// Update
+// ---------------------------------------------------------------------------
+let pending = false;
+function schedule() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; render(true); });
+}
+function render(recompute) {
+  if (recompute || !S) compute();
+  drawReadout();
+  drawTime();
+  drawBif();
+  drawPhase();
+}
+window.addEventListener("resize", () => render(false));
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => render(false));
+
+function presetFromHash() {
+  const i = PRESETS.findIndex(p => "#" + p.key === location.hash);
+  presetBox.children[i >= 0 ? i : 2].click();
+}
+window.addEventListener("hashchange", presetFromHash);
+presetFromHash();
+</script>
+</body>
+</html>
