@@ -224,8 +224,14 @@
       The variance is computed over a rolling window and plotted at the end of the window. Kendall&nbsp;&tau;
       measures its trend, from &minus;1 (steadily decreasing) to 1 (steadily increasing). Only data up to the
       lead time before the transition are used, so a rising variance is a warning that arrives that far ahead.
-      The transition is the Hopf bifurcation, or the onset of a jump to the large oscillation if this comes
-      first: the last time the amplitude, averaged over one period, is below 0.35 before it first exceeds 0.85.
+    </p>
+    <p>
+      <b>When is the transition?</b> If the oscillation grows gradually (supercritical case), the transition is
+      when <i>c</i> reaches the bifurcation at <i>c</i> = 0. If the system jumps to the large oscillation, the
+      transition is the start of the jump, even if this happens before <i>c</i> reaches 0. We find the start of
+      the jump by smoothing the amplitude over one cycle. We find when it first exceeds 0.85, where the system is
+      clearly on the large oscillation, and then step back to the last time it was below 0.35, where it was still
+      close to the steady state.
     </p>
   </details>
 
