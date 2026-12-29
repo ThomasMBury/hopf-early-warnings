@@ -310,7 +310,7 @@ const MIN_JUMP = 20; // earliest jump accepted when redrawing the noise-induced 
 // jumps late in the record (most jump within the first 10 s at this c)
 const PRESETS = [
   { key: "fold", name: "Fold of limit cycles", seed: 95, p: { b: 2, c0: 1, c1: -1.25, T: 50, sigma: 0.15 },
-    note: "c drifts down through the fold of limit cycles, where the large, stable oscillation meets the unstable one and disappears: the rhythm stops abruptly, and the variance of its amplitude rises before it." },
+    note: "c drifts down through the fold of limit cycles, where the large, stable oscillation meets the unstable one and disappears: the rhythm stops abruptly, and the variance of its amplitude rises before it. Fig. 3a of the article shows only the amplitude r (blue); here the signal x is shown too." },
   { key: "subcritical", name: "Subcritical Hopf", seed: 65, p: { b: 2, c0: -2, c1: 0.25, T: 50, sigma: 0.15 },
     note: "c drifts toward the Hopf bifurcation with b > 0: an abrupt jump to a large oscillation, usually triggered by noise shortly before the bifurcation." },
   { key: "noise", name: "Noise-induced", seed: 114, p: { b: 2, c0: -0.5, c1: -0.5, T: 50, sigma: 0.15 },
