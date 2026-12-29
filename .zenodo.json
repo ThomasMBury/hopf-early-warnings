@@ -1,5 +1,5 @@
 {
-  "title": "Early warnings of sudden transitions in an oscillating system: interactive web app",
+  "title": "Early warnings of transitions in a minimal mathematical model: interactive web app",
   "description": "Interactive web app accompanying T. Bury and L. Glass, <i>Early warnings of disease from wearable devices: are nonlinear dynamic models relevant?</i> It simulates the model in Box 1 of the article, dr/dt = r(c + br<sup>2</sup> &minus; r<sup>4</sup>), d&phi;/dt = 2&pi;, with noise, and shows whether the variance of the signal, or of its amplitude, gives an early warning of a fold bifurcation at which an oscillation stops, of a supercritical or subcritical Hopf bifurcation, or of a noise-induced transition. Live at <a href=\"https://thomasmbury.github.io/hopf-early-warnings/\">https://thomasmbury.github.io/hopf-early-warnings/</a>.",
   "creators": [
     {

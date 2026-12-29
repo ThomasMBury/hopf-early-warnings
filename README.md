@@ -1,4 +1,4 @@
-# Early warnings of sudden transitions in an oscillating system
+# Early warnings of transitions in a minimal mathematical model
 
 An interactive web app to accompany T. Bury and L. Glass, *Early warnings of disease from wearable devices: are nonlinear dynamic models relevant?*
 
